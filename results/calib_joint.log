@@ -1,0 +1,5 @@
+/Volumes/SSD/mac-offload/workspace/personal/scaling/analysis/model.py:106: RuntimeWarning: overflow encountered in divide
+  f = np.clip((need - u0) / np.maximum(u1 - u0, 1e-300), 0, 1)
+/Volumes/SSD/mac-offload/workspace/personal/scaling/analysis/model.py:72: RuntimeWarning: overflow encountered in power
+  return Y_STAR + eta + np.maximum(u, 1e-300) ** (-1.0 / alpha)
+joint {'alpha': np.float64(0.762), 'p': np.float64(0.942), 'log_mu': np.float64(-3.725), 'zeta': np.float64(-0.806), 'eta0': np.float64(32.561), 'b': np.float64(1.92), 'q': np.float64(0.176)} logRMSE 0.2097

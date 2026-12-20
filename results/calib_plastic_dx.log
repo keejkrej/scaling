@@ -1,0 +1,5 @@
+/Volumes/SSD/mac-offload/workspace/personal/scaling/analysis/model.py:106: RuntimeWarning: overflow encountered in divide
+  f = np.clip((need - u0) / np.maximum(u1 - u0, 1e-300), 0, 1)
+/Volumes/SSD/mac-offload/workspace/personal/scaling/analysis/calibrate_solo.py:92: RuntimeWarning: overflow encountered in square
+  return float(np.mean(res ** 2))
+plastic_dx Params(alpha=np.float64(2.744512212616526), p=np.float64(0.9352998564329678), log_mu=np.float64(-11.538959278747326), zeta=np.float64(-0.8919791127944782), eta0=np.float64(11.353109276471104), b=np.float64(1.0535495280180343), q=np.float64(0.25931227769202486)) loss=0.4515 macro logRMSE=0.449
