@@ -1,0 +1,554 @@
+\documentclass[11pt]{article}
+
+\usepackage[a4paper,margin=2.4cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{mathtools}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[dvipsnames]{xcolor}
+\usepackage[colorlinks=true,linkcolor=MidnightBlue,citecolor=MidnightBlue,urlcolor=MidnightBlue]{hyperref}
+\usepackage{fontspec}
+\setmainfont{texgyrepagella}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\usepackage{unicode-math}
+\setmathfont{texgyrepagella-math.otf}
+
+\captionsetup{font=small,labelfont=bf,margin=0.5em}
+\setlist{itemsep=2pt,topsep=4pt}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{corollary}{Corollary}
+\theoremstyle{definition}
+\newtheorem{assumption}{Assumption}
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\ystar}{y^{*}}
+\newcommand{\dc}{\delta_c}
+\newcommand{\usd}{\$}
+
+\title{\textbf{Swarm scaling laws as extreme-value statistics\\on a two-level landscape}\\[4pt]
+\large A statistical-physics derivation of the cost scaling of multi-agent relay swarms,\\ tested on public raw data}
+\author{}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Paradigm recently reported that the median dollar cost for a swarm of $K$ language-model agents to push a hard optimisation benchmark below a target score $y$ is well described by a two-term law, $C(y,K)=c_p(y-\ystar)^{-\alpha}K^{1-\lambda}+c_i(y-\ystar)^{-\beta}/K$, with $\alpha=1.36$, $\lambda=0.28$, $\beta=3.73$.
+We model a relay swarm as a stochastic search process on a two-level landscape: an architectural ceiling and a tuning headroom above it.
+We derive the macroscopic law from three ingredients standard in statistical physics:
+(i)~record-type relaxation inside a basin;
+(ii)~extreme-value statistics of parallel greedy screening, which makes Ord's parallel-speedup exponent $\lambda$ a property of the tail class of per-leg gains;
+(iii)~quenched architectural ceilings with greedy-screening lock-in, which breaks ergodicity and produces aging.
+The result is a finite-size-scaling form, $C = c_0K + A\,K^{1-\lambda}\,g_\alpha\!\big(y-\ystar-\dc(K)\big)$, in which the cost diverges at a $K$-dependent critical wall $\dc(K)\propto K^{-\theta}$.
+On 91 median crossings recomputed from the public raw evaluations, this law beats the two-term law on AIC ($-303.4$ vs.\ $-288.1$) and extrapolates from swarm data to solo runs $2.6\times$ more accurately.
+All swarm sizes $K=1,\dots,32$ collapse onto one scaling function.
+The published exponents $\alpha\approx1.3$ and $\beta\approx3.7$ come out as effective exponents of the wall.
+Individual lineages have a polish exponent near zero ($0.02$, 90\% CI $[-0.14,0.26]$).
+Independent micro-level tests support the picture: solved artifacts sit on hardware op-count floors, solo relays show aging with a power-law hazard, and swarms beat equal-budget fleets.
+A seven-parameter microscopic simulator fitted to the medians reproduces aging, lock-in and $\lambda$ without being fitted to them.
+A solo-only calibration, however, fails to predict the swarms out of sample, and we report this negative result.
+\end{abstract}
+
+\section{Introduction}
+
+Paradigm's ``Swarm Scaling Laws'' study~\cite{paradigm} ran Claude Opus~5.5 agents on Anthropic's VLIW kernel-optimisation take-home.
+Agents worked as context-wiped \emph{relays}: each leg receives only the best artifact so far, improves it, and hands it on.
+Swarms of $K$ such relays shared a greedy incumbent.
+For each swarm size $K$ and cycle target $y$, the study measured the median live spend needed to first reach $y$, and found it well described by
+\begin{equation}
+  C(y,K)=c_p\,(y-\ystar)^{-\alpha}\,K^{1-\lambda}+c_i\,(y-\ystar)^{-\beta}\,K^{-1},
+  \label{eq:twoterm}
+\end{equation}
+with $\alpha=1.36$, $\lambda=0.28$, $\beta=3.73$, $\ystar=855$, and log-RMSE $0.17$ on 59 median crossings.
+The first term is read as parallel ``polishing'' with diminishing returns (Ord's $\lambda$), the second as an idea-scarcity term that parallel exploration divides by $K$, motivated by Nelson's order statistics of parallel R\&D~\cite{nelson1961}.
+
+This paper asks whether \eqref{eq:twoterm} can be \emph{derived} from a microscopic stochastic model of the search process, using tools from statistical physics: Markov dynamics, extreme-value theory, quenched disorder and aging.
+The study's authors released every ground-truth evaluation with its live pool spend~\cite{nanoclimb}, so the derivation can be tested on the raw data without running new experiments.
+
+Our main findings:
+\begin{enumerate}[label=(\arabic*)]
+  \item A derived \emph{critical-wall} law (Proposition~\ref{prop:main}) fits the raw medians better than \eqref{eq:twoterm}, collapses all swarm sizes onto one curve, and extrapolates far better to held-out solo runs.
+  \item The exponents $\alpha$ and $\beta$ of \eqref{eq:twoterm} are effective exponents of a crossover towards a $K$-dependent divergence, not microscopic constants.
+  \item Ord's $\lambda$ is an extreme-value quantity, fixed by the tail class of per-leg gains.
+  \item Lock-in is an emergent greedy-screening barrier. Together with heterogeneous architectural ceilings it breaks ergodicity, and the solo data show the resulting aging.
+\end{enumerate}
+
+\section{Data and reproduction of the empirical law}
+\label{sec:data}
+
+The release \texttt{experimental-runs-v1} of \texttt{paradigmxyz/nanoclimb}~\cite{nanoclimb} (842\,MB, SHA-256 verified) contains, for the 46 unseeded Opus~5.5 pools of the v4 scaling study, every evaluation with the pool's live spend:
+\begin{itemize}
+  \item $K=1$: twenty \$100 relays (SS01--20) and twelve \$400--\$1{,}600 relays (SL01--12);
+  \item $K=4$: eight pools; $K=8,16,32$: two pools each.
+\end{itemize}
+For each pool and target $y$, the \emph{hitting cost} is the live spend at the first evaluation with score $\le y$.
+Pools that never reach $y$ are right-censored at their final spend.
+Medians use the Kaplan--Meier estimator~\cite{kaplanmeier} when any run is censored, and are only reported while at least two runs remain at risk; otherwise they are ordinary sample medians.
+Over 20 targets from $958$ to $874$ cycles this yields $91$ identified $(K,y)$ crossings.
+
+Least-squares refitting of \eqref{eq:twoterm} in $\log C$ gives $\alpha=1.25$, $\lambda=0.27$, $\beta=4.02$, log-RMSE $0.194$ and $R^2_{\log}=0.966$.
+This agrees with the published fit within what the choice of target grid allows (the study used 59 crossings), so our pipeline reproduces the published analysis.
+Throughout we keep $\ystar=855$ and write $\delta=y-\ystar$.
+
+\section{Microscopic model}
+\label{sec:model}
+
+\paragraph{State.}
+The relay wipes the agent's context and passes on only the artifact, so the search is a Markov chain on artifacts.
+We coarse-grain an artifact to two numbers,
+\begin{equation}
+  y=\ystar+\eta+x,\qquad \eta\ge0,\ x\ge0 .
+\end{equation}
+Here $\eta$ is the \emph{architectural ceiling gap}: the best score reachable without changing the program's architecture.
+Empirically it is the hardware op-count floor (Section~\ref{sec:twolevel}),
+\begin{equation}
+  \ystar+\eta\;\approx\;\max\big(\mathrm{VALU}/6,\ \mathrm{ALU}/12,\ \mathrm{LOAD}/2,\ \mathrm{STORE}/2,\ \mathrm{FLOW}/1\big),
+\end{equation}
+where each term is a program's operation count of that type divided by the machine's issue width for it.
+The variable $x$ is the \emph{tuning headroom} above that ceiling.
+
+\paragraph{Dynamics of one leg.}
+A leg costs $c$ dollars, drawn from the empirical solo leg-cost distribution conditional on whether the leg improved the score.
+We polish in the Jones coordinate $u=x^{-\alpha}$, so $x=u^{-1/\alpha}$. A leg is one of three kinds:
+\begin{itemize}
+  \item \emph{Scratch} (no artifact yet): $\eta\sim\mathrm{Weibull}(b,\eta_0)$, i.e.\ a density of states $\propto\eta^{b-1}$ near the frontier, plus a fresh headroom.
+  \item \emph{Polish} (probability $1-q$): $u\to u+\xi$.
+  Here $\xi=0$ with probability $1-p$; otherwise $\xi=\mu\,G_\zeta$, where $G_\zeta$ is a mean-one generalised Pareto variable with shape $\zeta$~\cite{pickands1975}.
+  \item \emph{Structural} (probability $q$): a new architecture with $\eta'=\eta\,U^{1/b}$, $U\sim\mathrm{Unif}(0,1)$, which is a record draw from the same density of states.
+  Tuning is lost, and $u'$ is a fresh one-leg increment.
+\end{itemize}
+\emph{Greedy screening}: the new artifact replaces the incumbent if and only if its score is strictly lower.
+
+\paragraph{Swarm.}
+$K$ workers run asynchronously, as in nanoclimb's \texttt{greedy} mode.
+Each leg starts from the incumbent at its launch time, and pool spend accrues at $K$ times the per-worker rate.
+
+The model contains no explicit lock-in, no walls and no two-term structure.
+All three are derived below (Section~\ref{sec:derivation}) and checked in simulation (Section~\ref{sec:sim}).
+
+\section{Derivation}
+\label{sec:derivation}
+
+\subsection{Relaxation inside a basin}
+\label{sec:polish}
+
+Suppose an improving edit at headroom $x$ removes a scale-free fraction of the headroom, and the density of improving edits near the basin floor scales as $x^{\alpha}$, as in record dynamics on a landscape with a power-law density of states near a local minimum~\cite{sibani2003}.
+Then the mean drift is $\mathrm{d}x/\mathrm{d}C=-x^{1+\alpha}/c_p$.
+Integrating from the post-scratch headroom $x_0$ gives
+\begin{equation}
+  C_{\text{polish}}(x)=c_p\,g_\alpha(x),\qquad
+  g_\alpha(x)\equiv\frac{x^{-\alpha}-x_0^{-\alpha}}{\alpha}\ \xrightarrow{\ \alpha\to0\ }\ \ln\frac{x_0}{x}.
+  \label{eq:galpha}
+\end{equation}
+The limit $\alpha\to0$ is exponential relaxation: a fixed dollar cost per halving of headroom.
+Equation~\eqref{eq:galpha} is Jones' ideas production function~\cite{jones1995} with $\phi=1-\alpha$.
+In the coordinate $u=x^{-\alpha}$ the increments are stationary, which is what makes the extreme-value step below exact.
+We take $x_0=100$ cycles, the median distance from $\ystar$ after a first leg.
+
+\subsection{Parallel polishing is an extreme-value problem}
+\label{sec:evt}
+
+Consider $K$ workers launched from one incumbent with i.i.d.\ gains $\xi_1,\dots,\xi_K$.
+Greedy screening keeps only the best, so each wave advances $u$ by $\max_j\xi_j$ at a cost $K\bar c$.
+The cost of a fixed polish distance therefore scales as $C_K/C_1=K/S(K)$, where
+\begin{equation}
+  S(K)=\frac{\E[\max_{j\le K}\xi_j]}{\E[\xi]}
+      =\frac{1}{p}\int_0^\infty\Big[1-\big(1-p\,\bar F(v)\big)^K\Big]\,\mathrm{d}v ,
+  \label{eq:SK}
+\end{equation}
+and $\bar F$ is the survival function of a successful gain (normalised to mean one).
+Ord's exponent is the local slope $\lambda(K)=\mathrm{d}\ln S/\mathrm{d}\ln K$.
+The Fisher--Tippett--Gnedenko theorem~\cite{dehaan2006} sorts the large-$K$ behaviour into three classes (Table~\ref{tab:evt}).
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+tail of $\xi$ (GPD shape $\zeta$) & $S(K)$, large $K$ & $\lambda$ \\
+\midrule
+bounded, $\zeta<0$ (Weibull class) & $\to x_{\max}/p$, with $x_{\max}=(1-\zeta)/(-\zeta)$ & $\to0$ \\
+exponential, $\zeta=0$ (Gumbel class) & $\simeq(\ln Kp+\gamma_E)/p$ & $\simeq1/\ln(Kp)$ \\
+power law, $\zeta>0$ (Fréchet class) & $\propto K^{\zeta}$ & $\to\zeta$ \\
+\bottomrule
+\end{tabular}
+\caption{Extreme-value classes of the leg-gain distribution and the resulting parallel speedup.}
+\label{tab:evt}
+\end{table}
+
+Zero inflation ($p<1$) gives near-linear speedup while $Kp\lesssim1$, because typically only one worker succeeds.
+The ``stepping on toes'' redundancy of the economics literature is $1-S(K)/K$.
+Positive correlation between siblings (they attack the same next improvement) lowers $S$ further.
+Recombination of distinct improvements found by siblings could exceed~\eqref{eq:SK}; a single greedy baton cannot do that.
+
+\subsection{Ceilings, lock-in and ergodicity breaking}
+\label{sec:lockin}
+
+A structural move at leg $\ell$ is accepted only if a freshly built design beats the polished incumbent within one leg:
+\begin{equation}
+  \eta'+x'_1<\eta+x_\ell ,
+\end{equation}
+where $x'_1$ is the headroom of a one-leg-old design (tens of cycles) and $x_\ell\downarrow0$ as the incumbent is polished.
+The acceptance hazard is $h(\ell)=q\,\Prob(x'_1-x_\ell<\eta-\eta')$.
+It falls as tuning accumulates, and in practice shuts once $x_\ell$ drops below the lower tail of $x'_1$, i.e.\ after one or two successful legs.
+For Opus~5.5 that corresponds to roughly \$20--\$40 of spend, which matches the study's ``\$20'' plasticity cliff.
+\emph{Lock-in is a greedy-screening barrier, not a cognitive effect.}
+
+Whenever $\sum_\ell h(\ell)<\infty$, a lineage makes only finitely many architectural improvements.
+Examples are $h\propto\ell^{-\gamma}$ with $\gamma>1$ (the study codes $\gamma\approx1.55$ from transcripts) or a hazard that switches off.
+Ergodicity is then broken: each lineage freezes onto a random terminal ceiling $\eta_\infty>0$, a quenched disorder analogous to the traps of Bouchaud's model~\cite{bouchaud1992}. Two consequences follow:
+\begin{itemize}
+  \item \textbf{Aging.} Given $s$ legs without improvement, the lineage is increasingly likely to sit at its ceiling.
+  So the improvement probability $p(s)$ decreases with $s$, whereas a memoryless process would keep it constant.
+  \item \textbf{Walls.} The median hitting cost diverges at a finite target, the median of the terminal ceilings.
+\end{itemize}
+
+\subsection{Swarm ceilings and a \texorpdfstring{$K$}{K}-dependent critical point}
+\label{sec:walls}
+
+During the plastic window a greedy swarm makes $K$ structural attempts per wave.
+The window closes when the incumbent is polished, which happens $S(K)$ times faster per wave.
+To leading order, the swarm therefore makes $N_{\text{eff}}(K)\simeq N_1\,K/S(K)\propto K^{1-\lambda}$ effective architecture draws.
+This step is a mean-field estimate that ignores fluctuations of the window length.
+With density of states $\propto\eta^{b-1}$ the minimum of $N$ draws is Weibull distributed, $\Prob(\eta_{\min}>z)\simeq\exp[-N(z/\eta_0)^b]$, with median
+\begin{equation}
+  \dc(K)=\eta_0\Big(\frac{\ln2}{N_{\text{eff}}(K)}\Big)^{1/b}=\dc(1)\,K^{-\theta},
+  \qquad \theta=\frac{1-\lambda}{b}.
+  \label{eq:wall}
+\end{equation}
+
+\subsection{The scaling law}
+
+\begin{assumption}\label{ass}
+(A1) Within a fixed architecture, polishing follows~\eqref{eq:galpha}.
+(A2) $K$-worker polishing is accelerated by a factor $S(K)\propto K^{\lambda}$ per wave, at $K$ times the cost per wave.
+(A3) The median ceiling of a $K$-swarm is~\eqref{eq:wall}.
+(A4) Before any evaluation, every worker builds one scratch design, at cost $c_0$ each.
+\end{assumption}
+
+\begin{proposition}[Critical-wall scaling law]\label{prop:main}
+Under (A1)--(A4), the hitting cost is monotone in the selected ceiling, so the median cost equals the cost evaluated at the median ceiling, and
+\begin{equation}
+  \boxed{\;C(y,K)=c_0\,K+A\,K^{1-\lambda}\,g_\alpha\!\big(\delta-\dc(K)\big),\qquad \dc(K)=\dc(1)\,K^{-\theta}.\;}
+  \label{eq:main}
+\end{equation}
+Equivalently, $\big(C-c_0K\big)/\big(AK^{1-\lambda}\big)=g_\alpha(x)$ is a single scaling function of the distance $x=\delta-\dc(K)$ to a $K$-dependent critical point.
+This is the finite-size-scaling form of a critical phenomenon, with $K$ in the role of system size.
+\end{proposition}
+
+\begin{corollary}[Regimes]\label{cor:regimes}
+Far from the wall ($x\gg\dc$) the cost scales as $K^{1-\lambda}$: swarms are faster but more expensive.
+As $\delta\to\dc(1)$, the solo cost diverges while a $K$-swarm's remains finite, since $\dc(K)<\dc(1)$.
+Swarms then become both faster \emph{and} cheaper, which is the study's ``idea regime''.
+\end{corollary}
+
+\begin{corollary}[Effective exponents]\label{cor:eff}
+A power law $C\propto\delta^{-a}$ fitted across the crossover has local exponent
+\begin{equation}
+  a_{\text{eff}}(\delta)=-\frac{\mathrm{d}\ln C}{\mathrm{d}\ln\delta}=\frac{\delta\,x^{-\alpha-1}}{g_\alpha(x)},\qquad x=\delta-\dc(K).
+\end{equation}
+Far from the wall it lies between $1.2$ and $1.9$ (the study's $\alpha$); for solo runs near the wall it rises to about $3.8$ (the study's $\beta$).
+Expanding the wall, $g_\alpha(\delta-\dc(K))\simeq g_\alpha(\delta)+\dc(K)\,\delta^{-\alpha-1}+\dots$, so the two-term law's ``$1/K$ idea term'' is the first-order correction from a ceiling that recedes with $K$.
+\end{corollary}
+
+\begin{corollary}[Optimal swarm size]\label{cor:kstar}
+Setting $\partial C/\partial K=0$ gives
+\begin{equation}
+  c_0+A\,K^{-\lambda}\Big[(1-\lambda)\,g_\alpha(x)-\theta\,\dc(K)\,x^{-\alpha-1}\Big]=0 .
+\end{equation}
+\end{corollary}
+
+\begin{corollary}[Swarm vs.\ fleet]\label{cor:fleet}
+With perfect screening, a fleet of $K$ independent relays pays $K$ for the polish a swarm buys for $K/S(K)$, so the swarm/fleet cost ratio is $1/S(K)\le1$.
+With imperfect screening (selection on current score instead of ceiling), a greedy swarm can be crowded out onto a worse architecture.
+That is selection at finite temperature, and it caps the useful width of a single baton.
+\end{corollary}
+
+\begin{corollary}[Tapering]\label{cor:taper}
+Only polishing pays $K^{1-\lambda}$; ceiling search pays per attempt.
+A schedule that runs wide during the plastic window and narrows afterwards should therefore beat every constant $K$, as in Nelson's tapering of parallel R\&D.
+\end{corollary}
+
+\section{Tests on the public data}
+\label{sec:tests}
+
+\subsection{Model selection and data collapse}
+
+Table~\ref{tab:models} compares the macro laws on the 91 raw median crossings.
+All fits are least squares in $\log C$, and AIC is $n\ln(\mathrm{RSS}/n)+2k$.
+The ``LOO-$K$'' columns refit with one swarm size held out and score the held-out medians.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+law & $k$ & log-RMSE & AIC & LOO-$K$ (swarms) & LOO $K{=}1$ \\
+\midrule
+two-term \eqref{eq:twoterm} & 5 & 0.194 & $-288.1$ & 0.229 & 1.11 \\
+wall, pure power polish, $c_0=0$ & 5 & 0.195 & $-287.2$ & 0.230 & 24.7 \\
+wall, log polish ($\alpha\to0$) $+\,c_0K$ & 5 & 0.193 & $-289.7$ & \textbf{0.215} & \textbf{0.42} \\
+wall, Jones polish \eqref{eq:main} & 6 & \textbf{0.177} & $\mathbf{-303.4}$ & 0.219 & \textbf{0.42} \\
+\bottomrule
+\end{tabular}
+\caption{Macro laws on the raw median crossings ($n=91$). LOO-$K$ (swarms) is the RMS of leave-one-$K$-out errors over $K=4,8,16,32$.}
+\label{tab:models}
+\end{table}
+
+Equation~\eqref{eq:main} gives $\alpha=0.41$, $\lambda=0.25$, $\dc(1)=25.5$ (a solo median wall at $y=880.5$), $\theta=0.45$ and $c_0=\$8.2$ per worker.
+The log-polish limit gives $\lambda=0.31$, $\dc(1)=27.0$, $\theta=0.21$ and $c_0=\$5.2$.
+With every $K$ held out in turn, the wall laws do as well as the two-term law on swarms.
+Fitted on swarms only, they predict the solo medians $2.6\times$ more accurately (log-RMSE 0.42 vs.\ 1.11).
+In Fig.~\ref{fig:law}B all 91 points collapse onto the single curve $g_{0.41}(x)$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{../figures/fig1_law_and_collapse.pdf}
+\caption{\textbf{A}: Raw median hitting costs (dots) with the critical-wall law~\eqref{eq:main} (solid) and the two-term law~\eqref{eq:twoterm} (dotted).
+Dashed verticals mark the fitted walls $\ystar+\dc(K)$.
+\textbf{B}: Data collapse.
+The rescaled cost $(C-c_0K)/(AK^{1-\lambda})$, plotted against the distance $x=y-\ystar-\dc(K)$ to the $K$-dependent wall, falls on one scaling function $g_\alpha$ for every $K$.}
+\label{fig:law}
+\end{figure}
+
+\subsection{The published exponents are effective}
+
+We generate exact cost curves from the fitted wall laws on the same $(K,y)$ grid and fit~\eqref{eq:twoterm} to them.
+This returns $\alpha=1.28$, $\lambda=0.34$, $\beta=4.02$ from the log-polish law and $\alpha=1.26$, $\lambda=0.26$, $\beta=3.62$ from the Jones-polish law, with residual log-RMSE $0.10$--$0.13$.
+On this range the two functional forms are therefore nearly indistinguishable in-sample.
+Only one of them, however, has a polish exponent consistent with what individual lineages do (Section~\ref{sec:micro}).
+
+\subsection{The landscape has two levels}
+\label{sec:twolevel}
+
+The archive's catalog has 157 independent best solutions (Fig.~\ref{fig:catalog}).
+For each, the verified cycle count equals the hardware op-count floor of the program plus a small gap, with median $5.3$ cycles ($5.2$ below 1{,}000 cycles).
+The floor explains 79\% of the score variance, with correlation $r=0.987$.
+Every lineage ends pinned near its own op-count ceiling, as the quenched-ceiling picture requires.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.55\linewidth]{../figures/fig3_catalog.pdf}
+\caption{The two-level landscape. Verified score against the hardware op-count floor of 155 independent best solutions below 1{,}000 cycles. Solutions sit a few cycles above their own architectural floor $\ystar+\eta$.}
+\label{fig:catalog}
+\end{figure}
+
+\subsection{Aging, polish exponent and extreme-value speedup}
+\label{sec:micro}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{../figures/fig2_micro.pdf}
+\caption{Micro-level tests.
+\textbf{A}: Aging. Solo relays' probability of improving on the next leg, against legs since the last improvement, with a power-law fit; the memoryless null is the dashed line.
+Orange squares come from the jointly fitted simulator (Section~\ref{sec:sim}) and were not fitted to these points.
+\textbf{B}: Headroom drift per dollar against headroom to the lineage's own final ceiling. The fitted slope $1+\alpha$ gives $\alpha\approx0$; the dotted line is the slope the study's $\alpha$ would imply.
+\textbf{C}: Polish speedup per wave $S(K)$ from i.i.d.\ resampling of solo leg gains, with measured sibling redundancy, and for the bounded gain law of the joint fit.}
+\label{fig:micro}
+\end{figure}
+
+\paragraph{Aging (Fig.~\ref{fig:micro}A).}
+For solo relays, the probability that the next leg improves the score decays with the number $s$ of legs since the last improvement, as
+\begin{equation}
+  p(s)=0.56\,(1+s/4.1)^{-1.64}.
+\end{equation}
+The constant (memoryless) null is rejected by $\Delta\mathrm{NLL}=52$.
+An exponential decay fits almost as well ($\Delta\mathrm{NLL}=1.5$), so the data establish aging but do not pin down its functional form.
+The fitted exponent is close to the study's independently, transcript-coded discovery exponent $1.55$, but that exponent measures a different quantity and the agreement should not be over-read.
+
+\paragraph{Polish exponent (Fig.~\ref{fig:micro}B).}
+For the 12 long solo relays we estimate each lineage's ceiling as its terminal plateau and regress per-dollar headroom drift on $x$.
+This gives $\alpha_{\text{micro}}=0.02$, with a lineage-bootstrap 90\% CI of $[-0.14,0.26]$.
+\emph{Inside a lineage the polish exponent is close to zero}, not $1.25$; the macro wall law gives $0.41$.
+The large $\alpha$ of~\eqref{eq:twoterm} comes from the ceilings, as Corollary~\ref{cor:eff} predicts.
+
+\paragraph{Swarm incumbents have lower ceilings.}
+At equal gap $\delta\in(30,45]$, swarm legs improve the score 72\% of the time.
+Solo legs do so 28\% of the time overall and 40\% right after an improvement.
+The agent and harness are the same, so a higher hit rate at the same score means more headroom above a lower ceiling, as Section~\ref{sec:walls} predicts.
+
+\paragraph{Sibling redundancy.}
+Among 118 groups of sibling legs launched from the same incumbent, the best gain is $0.90\times$ the expectation for independent draws ($p\approx0.07$).
+Siblings are mildly redundant, so the i.i.d.\ assumption of~\eqref{eq:SK} is only approximately right.
+
+\subsection{Swarm vs.\ fleet, and the optimal swarm size}
+
+We bootstrap 4-relay fleets of \$100 relays from the solo runs.
+They reach a median best score of $887$ cycles (IQR $886$--$894$).
+The eight 4-agent \$400 swarms reach $879.5$ (IQR $878.75$--$883.75$); the study reports $886.5$ vs.\ $879.5$.
+A swarm beats a random fleet with probability $0.72$, as Corollary~\ref{cor:fleet} predicts.
+
+Table~\ref{tab:kstar} evaluates Corollary~\ref{cor:kstar} with the fitted constants.
+Solo is optimal down to $y\approx886$.
+The optimal width then grows to about $6$ by $y=870$, and the solo median cost diverges at the wall $y\approx880.5$.
+This is where the study sees $K=4$ overtake $K=1$.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+target $y$ & $\ge886$ & 884 & 882 & 880 & 878--876 & 874 & 870 \\
+\midrule
+$K^*$ & 1 & 2 & 2 & 2 & 3 & 4 & 6 \\
+$C(K^*)$ (\$) & $\le253$ & 293 & 336 & 395 & 489--587 & 740 & 1{,}247 \\
+$C(1)$ (\$) & $\le253$ & 325 & 503 & $\infty$ & $\infty$ & $\infty$ & $\infty$ \\
+\bottomrule
+\end{tabular}
+\caption{Cost-optimal swarm size from Corollary~\ref{cor:kstar} with the fitted law~\eqref{eq:main}.}
+\label{tab:kstar}
+\end{table}
+
+\section{Microscopic simulation}
+\label{sec:sim}
+
+The model of Section~\ref{sec:model} has seven parameters $(\alpha,p,\mu,\zeta,\eta_0,b,q)$.
+We fit them jointly to all 91 median crossings by differential evolution~\cite{storn1997}, using common random numbers and 1{,}500 solo and 32--64 swarm replicates per evaluation.
+The fit reaches log-RMSE $0.21$, comparable to the 5--6-parameter phenomenological laws ($0.18$--$0.19$); a fresh re-simulation with 200 runs per $K$ gives $0.24$ (Fig.~\ref{fig:sim}A).
+The fitted values are:
+\begin{itemize}
+  \item $\alpha=0.76$, $p=0.94$, $\log\mu=-3.73$;
+  \item $\zeta=-0.81$, i.e.\ bounded gains in the Weibull class;
+  \item $\eta_0=32.6$, $b=1.92$, and $q=0.18$ structural attempts per leg.
+\end{itemize}
+
+Without being fitted to them, the simulator then reproduces:
+\begin{itemize}
+  \item \textbf{Aging.} For $s=0,1,2,\dots$ the simulated $p(s)$ is $0.48$, $0.33$, $0.23$, $0.17$, $0.14$, $0.11$, \dots{} against the measured $0.56$, $0.43$, $0.25$, $0.20$, $0.14$, $0.23$, \dots (Fig.~\ref{fig:micro}A, squares).
+  \item \textbf{Lock-in.} The per-leg probability of an \emph{accepted} structural move falls from 9.7\% at leg~2 through 4.7\%, 2.0\% and 1.2\% to 0.4\% at leg~6, and is essentially zero after leg~8 (Fig.~\ref{fig:sim}B).
+  The study's transcript coding gives 17\% at leg~1, 5.6\% at legs 4--6, under 1\% at legs 11--16 and 0 after leg~25.
+  Shape and order of magnitude agree, but the simulated cliff is too abrupt: the observed decay has a longer, power-law-like tail.
+  In the simulator lock-in is not a hand-set hazard; it emerges from greedy screening of fresh designs against a polished incumbent.
+  \item \textbf{Parallel exponent.} For the calibrated gain law,~\eqref{eq:SK} gives $S(K)=1.7$, $1.9$, $2.1$ and $2.2$ for $K=4$, $8$, $16$ and $32$, i.e.\ $\lambda=0.23$, against $0.25$--$0.31$ from the macro fits (Fig.~\ref{fig:micro}C).
+  With $\zeta=-0.81$ the asymptote is $S(\infty)=x_{\max}/p\approx2.4$, so this $\lambda$ is the pre-asymptotic slope of a Weibull-class speedup.
+  \item \textbf{Effective exponents.} Fitting~\eqref{eq:twoterm} to the \emph{simulated} medians returns $\alpha=1.27$ and $\lambda=0.41$ but $\beta=9.1$.
+  The simulated walls are sharper than the observed ones, which have more lineage-to-lineage spread in plasticity than a single $q$ allows.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{../figures/fig4_simulator.pdf}
+\caption{\textbf{A}: Jointly calibrated microscopic simulator (lines: median; bands: interquartile range) against raw medians (dots).
+\textbf{B}: Emergent per-leg probability of an accepted structural move in simulated solo relays, against the study's transcript-coded discovery odds and its $\ell^{-1.55}$ fit.}
+\label{fig:sim}
+\end{figure}
+
+\paragraph{Out-of-sample test: a negative result.}
+We also calibrated the same simulator on solo relays only, using macro quantiles and per-leg micro statistics, and predicted the held-out swarms.
+The prediction has log-RMSE $0.86$, with a systematic bias of $-0.15$ to $-0.38$ in $\log C$.
+The failure is itself an extreme-value fact.
+The swarm advantage is set by the \emph{upper tail} of per-leg gains and by the density of rare low ceilings, and solo medians barely constrain either.
+Moreover, the single-family gain law cannot match solo hitting curves and solo leg-gain quantiles at the same time.
+A parameter-free solo-to-swarm prediction needs a richer leg kernel, with heterogeneous lineages and a headroom-dependent gain law.
+
+\section{Discrepancies and limitations}
+\label{sec:limits}
+
+\paragraph{$\lambda$, micro vs.\ macro.}
+Resampling solo leg gains i.i.d.\ into best-of-$K$ waves, in the $u$ coordinate with $\alpha_{\text{micro}}\approx0$, gives $S(K)\approx3.0$, $4.6$, $6.1$ and $7.3$ for $K=4$, $8$, $16$ and $32$, i.e.\ $\lambda_{\text{EVT}}\approx0.59$.
+The jointly calibrated bounded gain law gives $0.23$, and the macro fits give $0.25$--$0.31$.
+The extreme-value class of the gains decides $\lambda$.
+It depends on the coordinate in which leg gains are assumed i.i.d., which we cannot pin down independently.
+Other possible contributors are:
+\begin{itemize}
+  \item mild sibling redundancy;
+  \item waste from asynchronous stale batons;
+  \item leg-cost differences between arms (stalled swarm legs cost about \$10, solo legs \$14);
+  \item different hint-tier mixes between arms;
+  \item the macro $\lambda$ absorbing part of the ceiling term.
+\end{itemize}
+The available sample does not separate these.
+
+\paragraph{$b$ is weakly identified.}
+$\theta=(1-\lambda)/b$ implies $b=1.7$ (Jones polish) or $3.2$ (log polish).
+The joint simulator gives $1.9$, and a Weibull fit to catalog floors gives $3.7$--$4.0$.
+
+\paragraph{Small samples.}
+$K\ge8$ medians rest on two pools each, and $K=1$ tails are Kaplan--Meier estimates under heavy censoring.
+Residuals of $0.18$--$0.19$ are at the noise floor of these medians, so in-sample fit quality alone cannot strongly discriminate between laws; the leave-one-$K$-out and micro-level tests carry more weight.
+
+\paragraph{Scope.}
+The data cover one task and one model, and we kept $\ystar=855$ fixed.
+The wall law makes $\ystar$ nearly irrelevant, because the walls $\dc(K)$ are what the data constrain.
+Not modelled: recombination across siblings (``islands'' topologies), stretch-target hints, the referee's stopping rule, and runs with reward hacking.
+
+\section{Falsifiable predictions}
+
+\begin{enumerate}[label=P\arabic*.]
+  \item \textbf{Walls.} For Opus~5.5 on this task, the median solo relay does not reach $y\approx880$ at any budget, and $K=4$ saturates near $875$.
+  Longer $K=1$ runs (\$1{,}600 relays) should plateau rather than approach $\ystar$ as a power law.
+  \item \textbf{Aging is generic.} Any relay harness with greedy screening should show a decreasing $p(s)$. A harness that forces architectural backtracking should flatten it.
+  \item \textbf{Tapering beats constant width.} A wide-then-narrow schedule should cost less than the best constant $K^*$ at every target beyond the solo wall.
+  \item \textbf{$\lambda$ follows the gain tail.} Tasks with heavy-tailed leg gains (rare large breakthroughs) should show $\lambda$ closer to $1$. Tasks with bounded, incremental gains should show $\lambda\to0$ at large $K$.
+\end{enumerate}
+
+\section{Conclusion}
+
+Within a basin, the search is near-exponential relaxation.
+Parallel polishing is a best-of-$K$ extreme-value problem.
+Greedy screening of fresh designs against polished incumbents freezes each lineage onto a random ceiling, which breaks ergodicity and produces aging.
+Together these give a finite-size-scaling law with a $K$-dependent critical wall.
+That law fits the public raw data at least as well as the published two-term law, collapses all swarm sizes onto one curve, and extrapolates far better to held-out swarm sizes.
+It also explains the published exponents as effective exponents of the wall.
+The main open problem is the leg-gain kernel: the tail class of the gains decides $\lambda$, and the solo data alone could not fix it well enough to predict swarms from first principles.
+
+\paragraph{Code and data availability.}
+\begin{itemize}
+  \item Code, derived tables and figures: \url{https://github.com/keejkrej/scaling}.
+  \item Raw data: the public \texttt{nanoclimb} release~\cite{nanoclimb}.
+  \item Reproduction: the commands at the end of \texttt{paper/PAPER.md} regenerate every number and figure in this paper.
+\end{itemize}
+
+\paragraph{Acknowledgements.}
+Analysis, simulation and drafting were carried out with the assistance of Claude (Anthropic).
+
+\appendix
+
+\section{Extreme-value details}
+\label{app:evt}
+
+\paragraph{Mean-one GPD.}
+With shape $\zeta<1$ and scale $\sigma=1-\zeta$, the generalised Pareto survival function is $\bar F(v)=(1+\zeta v/\sigma)^{-1/\zeta}$, and the mean is $\sigma/(1-\zeta)=1$.
+For $\zeta<0$ the support ends at $x_{\max}=\sigma/(-\zeta)=(1-\zeta)/(-\zeta)$.
+For the joint fit's $\zeta=-0.81$ that is $x_{\max}=2.23$, so $S(\infty)=x_{\max}/p=2.37$, and $S(32)=2.2$ is already close to saturation.
+
+\paragraph{Gumbel class.}
+For exponential gains the maximum of $N$ draws has mean $H_N\simeq\ln N+\gamma_E$.
+With $N\sim\mathrm{Bin}(K,p)$ successes this gives $S(K)\simeq(\ln Kp+\gamma_E)/p$, so $\lambda(K)\simeq1/(\ln Kp+\gamma_E)$.
+
+\paragraph{Weibull minimum of ceilings.}
+If $\Prob(\eta<z)\simeq(z/\eta_0)^b$ as $z\to0$, then $\Prob(\min_{i\le N}\eta_i>z)=(1-(z/\eta_0)^b)^N\simeq\exp[-N(z/\eta_0)^b]$.
+The median solves $N(z/\eta_0)^b=\ln2$, which gives~\eqref{eq:wall}.
+
+\section{Statistical methods}
+\label{app:stats}
+
+\begin{itemize}
+  \item \textbf{Hitting costs and medians.} See Section~\ref{sec:data}. Kaplan--Meier quantiles require at least two runs at risk; uncensored cells use the ordinary sample quantile.
+  \item \textbf{Macro fits.} Nonlinear least squares in $\log C$ (trust-region reflective, several starts). The wall laws clip $x=\delta-\dc(K)$ to positive values, and $g_\alpha$ uses $x_0=100$.
+  \item \textbf{Model comparison.} AIC from the Gaussian log-likelihood of log residuals. Leave-one-$K$-out refits on four of the five arms and scores the fifth.
+  \item \textbf{Aging.} Maximum likelihood on Bernoulli outcomes of solo legs binned by legs since the last improvement ($s\ge12$ pooled), comparing constant, exponential and power-law hazards.
+  \item \textbf{Polish exponent.} Per-dollar headroom drift against headroom to each long solo lineage's terminal plateau, fitted on a log--log scale, with a bootstrap over lineages.
+  \item \textbf{Swarm vs.\ fleet.} 20{,}000 bootstrap fleets of four \$100 solo relays, each scored by its best member.
+  \item \textbf{Simulator calibration.} Differential evolution~\cite{storn1997} on the log-RMSE over all 91 medians, using common random numbers and empirical leg-cost resampling conditional on success.
+\end{itemize}
+
+\begin{thebibliography}{99}\small
+\bibitem{paradigm} Paradigm, ``Swarm Scaling Laws'', December 2026. \url{https://www.paradigm.xyz/writing/swarm-scaling-laws}
+\bibitem{nanoclimb} \texttt{paradigmxyz/nanoclimb}, release \texttt{experimental-runs-v1}. \url{https://github.com/paradigmxyz/nanoclimb}
+\bibitem{nelson1961} R.~R. Nelson, ``Uncertainty, learning, and the economics of parallel research and development efforts'', \emph{Rev.\ Econ.\ Stat.} \textbf{43}, 351--364 (1961).
+\bibitem{jones1995} C.~I. Jones, ``R\&D-based models of economic growth'', \emph{J.\ Polit.\ Econ.} \textbf{103}, 759--784 (1995).
+\bibitem{pickands1975} J.~Pickands, ``Statistical inference using extreme order statistics'', \emph{Ann.\ Stat.} \textbf{3}, 119--131 (1975).
+\bibitem{dehaan2006} L.~de~Haan and A.~Ferreira, \emph{Extreme Value Theory: An Introduction} (Springer, 2006).
+\bibitem{bouchaud1992} J.-P. Bouchaud, ``Weak ergodicity breaking and aging in disordered systems'', \emph{J.\ Phys.\ I France} \textbf{2}, 1705--1713 (1992).
+\bibitem{sibani2003} P.~Sibani and J.~Dall, ``Log-Poisson statistics and full aging in glassy systems'', \emph{Europhys.\ Lett.} \textbf{64}, 8--14 (2003).
+\bibitem{kaplanmeier} E.~L. Kaplan and P.~Meier, ``Nonparametric estimation from incomplete observations'', \emph{J.\ Am.\ Stat.\ Assoc.} \textbf{53}, 457--481 (1958).
+\bibitem{storn1997} R.~Storn and K.~Price, ``Differential evolution: a simple and efficient heuristic for global optimization over continuous spaces'', \emph{J.\ Global Optim.} \textbf{11}, 341--359 (1997).
+\end{thebibliography}
+
+\end{document}

@@ -3,7 +3,8 @@
   twoterm   cp d^-a K^(1-l) + ci d^-b / K                         (blog, 5 params)
   crit      A K^(1-l) (d - dc(K))^-a,  dc(K) = dc1 K^-th           (EVT wall, 5)
   crit_c0   c0 K + crit                                            (+ Nelson exploration cost, 6)
-  log_c0    c0 K + A K^(1-l) ln(x0 / (d - dc(K))),  x0 = 100        (alpha -> 0 polish limit, 6)
+  log_c0    c0 K + A K^(1-l) ln(x0 / (d - dc(K))),  x0 = 100        (alpha -> 0 polish limit, 5)
+  boxcox_c0 c0 K + A K^(1-l) (x^-a - x0^-a)/a,  x = d - dc(K)      (Jones polish, 6)
 """
 import json
 

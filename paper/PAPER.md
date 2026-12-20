@@ -220,5 +220,6 @@ uv run python analysis/corollaries.py        # K*, effective exponents, swarm vs
 W_DY=0 uv run python analysis/calibrate_solo.py plastic_nodx
 uv run python analysis/predict_swarms.py plastic_nodx
 uv run python analysis/calibrate_joint.py; uv run python analysis/sim_check.py
-uv run python analysis/figures.py
+uv run python analysis/figures.py              # PNGs for this file, print-size PDFs for the LaTeX paper
+cd paper && tectonic -X compile swarm_scaling.tex  # typeset paper/swarm_scaling.pdf
 ```
